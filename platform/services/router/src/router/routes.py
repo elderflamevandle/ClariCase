@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from claricase_platform_shared.contracts import PredictRequest, PredictResponse
 from claricase_platform_shared.logging import bind_request_id
+from src.safety.integration import enforce_safety
 
 router = APIRouter()
 log = structlog.get_logger(__name__)
@@ -48,6 +49,7 @@ async def _call_model(client: httpx.AsyncClient, url: str, payload: dict,
 async def predict(body: PredictRequest, request: Request) -> JSONResponse:
     rid = body.request_id or str(uuid.uuid4())
     bind_request_id(rid)
+    enforce_safety(body.text)
 
     client: httpx.AsyncClient = request.app.state.http
     settings = request.app.state.settings
@@ -59,8 +61,7 @@ async def predict(body: PredictRequest, request: Request) -> JSONResponse:
     resp = await _call_model(client, settings.primary_url, payload,
                              settings.primary_timeout_s)
     if resp is None and settings.fallback_url:
-        log.warning("primary_unhealthy_using_fallback",
-                    fallback_url=settings.fallback_url)
+        log.warning("primary_unhealthy_using_fallback")
         served_by = "fallback"
         resp = await _call_model(client, settings.fallback_url, payload,
                                  settings.fallback_timeout_s)

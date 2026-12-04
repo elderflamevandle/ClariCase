@@ -1,8 +1,9 @@
 """Content safety gate: decide whether a complaint may enter the pipeline.
 
-The gate runs before anything else touches a complaint. A complaint that
-fails it is not classified, routed or stored; the caller shows
-`result.message` to the consumer instead.
+At intake, run the gate before model classification, routing, provider calls,
+or storage. The Streamlit app masks PII before screening. A complaint that
+fails the gate is not processed; the caller shows `result.message` to the
+consumer instead.
 
     from src.safety import SafetyGate
 
@@ -28,7 +29,10 @@ If the judge fails (timeout, bad reply), `fail_closed` decides: False (the
 default) lets the complaint through and records `judge_error`; True blocks it
 with the category `safety_check_unavailable`.
 
-The gate is not wired into the app or the platform services yet.
+The app and platform services use ``screen()`` at their prediction and
+classification boundaries. That shared default performs deterministic checks;
+the optional misinformation judge is only used when a configured
+``SafetyGate`` is supplied explicitly.
 """
 from __future__ import annotations
 

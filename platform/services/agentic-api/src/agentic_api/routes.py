@@ -11,6 +11,7 @@ from prometheus_client import Counter, Histogram
 
 from claricase_platform_shared.contracts import ChooseRequest, ChooseResponse
 from claricase_platform_shared.logging import bind_request_id
+from src.safety.integration import enforce_safety
 
 router = APIRouter()
 log = structlog.get_logger()
@@ -37,6 +38,7 @@ def healthz(request: Request) -> dict:
 async def choose(body: ChooseRequest, request: Request) -> ChooseResponse:
     rid = body.request_id or str(uuid.uuid4())
     bind_request_id(rid)
+    enforce_safety(body.text)
     eng = request.app.state.engine
     t0 = time.perf_counter()
     try:

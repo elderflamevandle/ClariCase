@@ -65,6 +65,20 @@ def test_route_rows_masks_skips_and_reports_progress():
     assert seen[-1] == (3, 3)
 
 
+def test_route_rows_blocks_unsafe_complaint_before_prediction_or_storage():
+    def unexpected_predict(_text):
+        raise AssertionError("blocked complaint reached prediction")
+
+    records, results, skipped = bulk.route_rows(
+        ["I am furious about this fucking credit card fee and need help"],
+        ["R1"], unexpected_predict)
+
+    assert records == []
+    assert results == []
+    assert skipped[0]["reason"] == "safety_gate"
+    assert skipped[0]["message"]
+
+
 def test_summarise_and_export():
     _, results, _ = bulk.route_rows(
         ["my credit card fee was wrong again", "my bank account is locked now",

@@ -42,6 +42,40 @@ curl -s -X POST http://localhost:8080/predict \
      -d '{"text":"The bank reported wrong information to the credit bureau after multiple disputes."}'
 ```
 
+For a browser frontend, set `CORS_ORIGINS` in `.env` to the exact frontend
+origin(s), comma-separated. The example allows the local static frontend at
+`http://localhost:5173`; add the production Vercel origin when it is deployed.
+An origin allowlist is not authentication.
+
+The static frontend's Admin, Review queue, and History pages read existing
+Supabase records through `GET /admin/records`. They require these server-only
+values in `platform/.env`:
+
+```dotenv
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_your_server_side_key
+CLARICASE_ADMIN_PASSWORD=choose-a-strong-admin-password
+```
+
+Use a Supabase secret key (`sb_secret_...`) or the legacy `service_role` JWT,
+never the public anon/publishable key. These endpoints only read records; they
+do not save preview submissions or modify assignments. Do not copy these
+secrets into `web/config.js`, Vercel static files, or source control. The
+browser sends the Admin password to the router over HTTPS in production; the
+router returns a short-lived signed session token and keeps the Supabase key
+server-side. The router sends new secret keys in the `apikey` header; legacy
+service-role JWTs are sent in both the `apikey` and `Authorization` headers.
+An existing `SUPABASE_SERVICE_ROLE_KEY` in `platform/.env` remains supported.
+
+The default `svm-api` deployment does not produce explanations. To enable the
+asynchronous explanation endpoint, first generate the ensemble artifacts
+below, then set `PRIMARY_URL=http://ensemble-api:8000` and
+`EXPLANATIONS_ENABLED=true`. For AI-written narration, configure
+`EXPLAIN_BACKEND=groq` and `EXPLAIN_API_KEY` in the backend environment. If no
+provider key is configured, the Narrator can use its standard template
+fallback. The frontend polls `GET /explain/{request_id}` while generation is
+pending.
+
 ## Everyday commands
 
 ```bash
@@ -67,19 +101,27 @@ make clean    # down + remove data volume (or: docker compose down -v)
 
 ## Observability
 
-Phase 1 wires observability hooks into every service but does **not** deploy a
-backend for them. You can inspect them manually:
+Platform services emit structured JSON logs to stdout. Docker captures those
+streams; inspect them with `docker compose logs -f <service>`. Configure the
+hosting provider or a centralized log service to retain and search them. The
+application does not write operational logs to Postgres.
+Safety events contain decision metadata and categories, not complaint text.
+Error events retain operation and exception class but omit exception messages
+and tracebacks, which may echo complaint or request data.
+
+Phase 1 wires metrics and tracing into every service but does **not** deploy a
+backend for them. You can inspect metrics manually:
 
 - `/metrics` on each service — Prometheus exposition format. From the host:
   ```bash
   docker compose exec svm-api curl -s localhost:8000/metrics | head
   ```
-- Structured JSON logs — `docker compose logs svm-api` emits one JSON line per
-  event with `service`, `request_id`, `level`, `timestamp`, `event`.
-- OpenTelemetry — SDK is imported and FastAPI is auto-instrumented. The
-  exporter is a no-op unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- OpenTelemetry tracing — FastAPI is auto-instrumented. Trace export is a
+  no-op unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. This setting does not
+  export application logs.
 
-Phase 5 (Prometheus + Grafana), Phase 6 (Loki), and Phase 7 (Tempo) each connect a backend; no code change in this service is required.
+No log collector is bundled with Compose. Prometheus/Grafana, Loki, Tempo, or
+a cloud logging service can be deployed separately.
 
 ## Ensemble profile (opt-in)
 
@@ -98,6 +140,13 @@ router -> ensemble-api -+-> svm-api   /predict  (improved_model_1 + baseline_mod
                         +-> embed-api /predict  (improved_model_2 + knn_embed probabilities)
                         '-> svm-api   /issues   only when the stacker's team differs from svm-api's
 ```
+
+Prediction, issue-classification, and model-explanation entry points apply the
+shared content safety screen before inference or provider calls. A blocked
+request returns HTTP 422 with `detail.error_code` set to `safety_gate_blocked`,
+plus a user-facing message and the matched categories. The default screen uses
+deterministic threat, harassment, and profanity checks; the optional
+misinformation judge is not enabled by these services.
 
 What `ensemble-api` returns, on top of the Phase 1 fields: `scenario` (`auto`, `assisted`, `contested` or `degraded`), `stack_team_probs` (the stacker's probability for every team, corrected for label shift when that is active) and `team_probs` (svm-api's own). `team_confidence` is the gate score, the estimated probability that the chosen team is right, and `auto_route` is that score against the chosen team's threshold.
 

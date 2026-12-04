@@ -6,14 +6,7 @@ pipeline file *without side effects* so that importing it can never trigger a
 circular import or configure logging as a surprise (Req 9.3). Handlers are only
 attached when :func:`configure` is called explicitly.
 
-Only the public surface, constants, and shared state live here for now. The
-function bodies are filled in by later tasks:
-
-- ``snippet``                       -> task 1.2
-- correlation-id helpers            -> task 1.4
-- correlation-id filter / formatters -> tasks 2.1-2.3
-- ``configure`` / ``get_logger``    -> tasks 2.5-2.6
-- ``log_step``                      -> task 3.1
+Only the public surface, constants, and shared state live here.
 """
 
 from __future__ import annotations
@@ -23,6 +16,7 @@ import datetime
 import json
 import logging
 import os
+import sys
 import time
 import uuid
 from contextlib import contextmanager
@@ -45,6 +39,12 @@ DEFAULT_LOG_LEVEL = "INFO"
 
 #: Environment variable overriding the log directory (Req 10.3).
 ENV_LOG_DIR = "CLARICASE_LOG_DIR"
+
+#: Environment variable selecting console or rotating-file output.
+ENV_LOG_MODE = "CLARICASE_LOG_MODE"
+
+#: Production-safe default: structured logs go to the host/container collector.
+DEFAULT_LOG_MODE = "console"
 
 #: Default log directory when the env var is unset (Req 10.3).
 DEFAULT_LOG_DIR = "logs/"
@@ -130,21 +130,24 @@ class CorrelationIdFilter(logging.Filter):
 
 
 def _text_formatter() -> logging.Formatter:
-    """Build the human-readable log formatter (Req 2.3, 7.4).
+    """Build a human-readable formatter that excludes exception messages.
 
-    Returns a plain :class:`logging.Formatter` using :data:`TEXT_FORMAT`, which
+    Returns a :class:`logging.Formatter` using :data:`TEXT_FORMAT`, which
     renders a timestamp, level, logger name, correlation id, and message. The
     ``correlation_id`` field is supplied by :class:`CorrelationIdFilter`, which
     must be attached to any handler using this formatter so the format string
     never fails on a record that lacks the attribute (Req 2.3, 4.4).
 
-    Error records carry a traceback automatically: ``logging.Formatter`` appends
-    the formatted ``exc_info`` after the message whenever a record was emitted
-    with ``exc_info`` set (for example via ``logger.exception(...)`` or
-    ``logger.error(..., exc_info=True)``), so the human-readable log includes the
-    traceback for errors without any extra configuration (Req 7.4).
+    Exception classes are retained, but tracebacks and exception messages are
+    excluded because provider errors can contain complaint or request data.
     """
-    return logging.Formatter(TEXT_FORMAT)
+
+    class _SafeTextFormatter(logging.Formatter):
+        def formatException(self, exc_info: tuple) -> str:
+            exc_type = exc_info[0]
+            return exc_type.__name__ if exc_type else "Exception"
+
+    return _SafeTextFormatter(TEXT_FORMAT)
 
 
 #: Attribute names that every :class:`logging.LogRecord` carries. Anything on a
@@ -203,8 +206,8 @@ class JsonFormatter(logging.Formatter):
     ``store`` and the like via ``extra={...}`` and have them appear in the JSON
     line (Req 2.4).
 
-    When the record carries exception information, ``exc_type`` and
-    ``exc_message`` are added (Req 7.4).
+    When the record carries exception information, only ``exc_type`` is added.
+    Exception messages can contain complaint or request data.
 
     The correlation id is read from the record when present (the
     :class:`CorrelationIdFilter` injects it), and falls back to the
@@ -236,16 +239,10 @@ class JsonFormatter(logging.Formatter):
                 continue
             payload[key] = value
 
-        # On exception records, surface the type and message (Req 7.4). The
-        # human-readable formatter keeps the full traceback; the JSON line keeps
-        # the structured type/message.
+        # Exception messages are omitted because they can echo request data.
         if record.exc_info:
             exc_type = record.exc_info[0]
-            exc_value = record.exc_info[1]
             payload["exc_type"] = exc_type.__name__ if exc_type else None
-            payload["exc_message"] = (
-                str(exc_value) if exc_value is not None else None
-            )
 
         # ``default=str`` coerces anything not natively serialisable so a single
         # bad field never breaks the line.
@@ -285,39 +282,21 @@ def _json_formatter() -> logging.Formatter:
 # --- Public API (bodies filled in by later tasks) --------------------------
 
 
-def configure(*, level: str | None = None, log_dir: Path | None = None) -> None:
-    """Attach the text and JSON rotating handlers to the ``claricase`` logger
-    exactly once per process (Req 1.1, 1.2).
+def configure(*, level: str | None = None, log_dir: Path | None = None,
+              mode: str | None = None) -> None:
+    """Configure console JSON logs or opt-in rotating files once per process.
 
-    The level is resolved from ``level`` when given, otherwise from
-    :data:`ENV_LOG_LEVEL` (``CLARICASE_LOG_LEVEL``), defaulting to
-    :data:`DEFAULT_LOG_LEVEL` (``INFO``) (Req 10.1, 10.2). The directory is
-    resolved from ``log_dir`` when given, otherwise from :data:`ENV_LOG_DIR`
-    (``CLARICASE_LOG_DIR``), defaulting to :data:`DEFAULT_LOG_DIR` (``logs/``)
-    (Req 10.3); it is created if missing (Req 2.6).
+    The level is resolved from ``level`` or ``CLARICASE_LOG_LEVEL`` and
+    defaults to ``INFO``. The output mode is resolved from ``mode`` or
+    ``CLARICASE_LOG_MODE`` and defaults to ``console``. Console mode emits
+    structured JSON to stdout for collection by the hosting platform. File
+    mode writes the human-readable and JSON-lines logs to ``log_dir`` or
+    ``CLARICASE_LOG_DIR``, defaulting to ``logs/``.
 
-    Two :class:`~logging.handlers.RotatingFileHandler` instances are attached to
-    the named ``claricase`` logger: a text handler writing
-    ``streamlit_app.log`` with :func:`_text_formatter`, and a JSON handler
-    writing ``streamlit_app.jsonl`` with :func:`_json_formatter`. Both are
-    size-bounded via :data:`LOG_MAX_BYTES`/:data:`LOG_BACKUP_COUNT` (Req 2.5),
-    carry the :class:`CorrelationIdFilter`, and are tagged with the
-    :data:`_HANDLER_SENTINEL` marker. The logger's level is set from the
-    resolved level and ``propagate`` is turned off so the app's lines do not
-    also flow to the root logger (Req 1.3, 2.1, 2.2).
-
-    Idempotency is guarded two ways so repeated Streamlit reruns never add
-    duplicate handlers (Req 1.2): the module-level :data:`_configured` flag
-    short-circuits a second call in the same process, and a logger sentinel
-    (any handler already carrying :data:`_HANDLER_SENTINEL`) short-circuits even
-    when the module flag was reset, for example by a reload.
-
-    Failure isolation (Req 9.1): every attached handler is wrapped by
-    :func:`_silence_handler_errors` so a write error can never propagate into
-    the pipeline. File-handler creation is wrapped in ``try``/``except``; if a
-    rotating file handler cannot be created (for example the directory is not
-    writable) the call does not raise but falls back to a
-    :class:`logging.StreamHandler` and records that the fallback was used.
+    File mode keeps the size-bounded rotating handlers. All handlers carry the
+    :class:`CorrelationIdFilter` and are tagged so repeated Streamlit reruns
+    never add duplicates. Handler write failures cannot propagate into the
+    complaint pipeline; failure to create file handlers falls back to stderr.
     """
     global _configured
 
@@ -336,16 +315,26 @@ def configure(*, level: str | None = None, log_dir: Path | None = None) -> None:
     # Resolve the level from the argument, then the env var, then the default
     # (Req 10.1, 10.2).
     resolved_level = level or os.environ.get(ENV_LOG_LEVEL) or DEFAULT_LOG_LEVEL
+    resolved_mode = (
+        mode or os.environ.get(ENV_LOG_MODE) or DEFAULT_LOG_MODE
+    ).strip().lower()
+    if resolved_mode not in {"console", "file"}:
+        print(f"Invalid {ENV_LOG_MODE} value; using console logging.",
+              file=sys.stderr)
+        resolved_mode = "console"
 
-    # Resolve the directory from the argument, then the env var, then the
-    # default (Req 10.3). Directory creation is best-effort: a failure here
-    # must not raise into the pipeline, so it is handled with the file handlers
-    # below (Req 9.1).
     resolved_dir = Path(
         log_dir or os.environ.get(ENV_LOG_DIR) or DEFAULT_LOG_DIR
     )
 
     correlation_filter = CorrelationIdFilter()
+
+    def _console_handler() -> logging.Handler:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(_json_formatter())
+        handler.addFilter(correlation_filter)
+        setattr(handler, _HANDLER_SENTINEL, True)
+        return _silence_handler_errors(handler)
 
     def _file_handler(filename: str, formatter: logging.Formatter) -> logging.Handler:
         """Build a rotating file handler, or a stream-handler fallback.
@@ -373,13 +362,11 @@ def configure(*, level: str | None = None, log_dir: Path | None = None) -> None:
         setattr(handler, _HANDLER_SENTINEL, True)
         return _silence_handler_errors(handler)
 
-    # Text handler -> streamlit_app.log (Req 2.1, 2.5), JSON handler ->
-    # streamlit_app.jsonl (Req 2.2, 2.5); each isolated from write errors.
-    text_handler = _file_handler(TEXT_LOG_FILENAME, _text_formatter())
-    json_handler = _file_handler(JSON_LOG_FILENAME, _json_formatter())
-
-    logger.addHandler(text_handler)
-    logger.addHandler(json_handler)
+    if resolved_mode == "console":
+        logger.addHandler(_console_handler())
+    else:
+        logger.addHandler(_file_handler(TEXT_LOG_FILENAME, _text_formatter()))
+        logger.addHandler(_file_handler(JSON_LOG_FILENAME, _json_formatter()))
 
     # Set the application logger's level and keep its lines off the root logger
     # so library noise stays separate (Req 1.3, 10.1).
@@ -463,10 +450,9 @@ def log_step(logger: logging.Logger, step: str, **fields) -> Iterator[None]:
     formatter both pick them up as dedicated keys / extra fields (Req 5.1, 5.2).
 
     If the body raises, the elapsed time up to the failure is logged at ERROR
-    with the step name, correlation id, and the exception type and message, then
-    the original exception is re-raised unchanged (Req 5.3, 7.1). The error is
-    logged with ``exc_info=True`` so the human-readable log gets a traceback and
-    the JSON log gets ``exc_type``/``exc_message`` (Req 7.4).
+    with the step name, correlation id, and exception type, then the original
+    exception is re-raised unchanged. Exception messages and tracebacks are
+    omitted because they can contain complaint or request data.
 
     Every logging call this context manager makes is wrapped so a logging fault
     (a broken handler, a formatter error) can never raise into the pipeline
@@ -493,13 +479,11 @@ def log_step(logger: logging.Logger, step: str, **fields) -> Iterator[None]:
         try:
             logger.error(
                 "step failed",
-                exc_info=True,
                 extra={
                     "step": step,
                     "duration_ms": duration_ms,
                     "correlation_id": get_correlation_id() or "",
                     "exc_type": type(exc).__name__,
-                    "exc_message": str(exc),
                 },
             )
         except Exception:
@@ -517,32 +501,3 @@ def log_step(logger: logging.Logger, step: str, **fields) -> Iterator[None]:
             )
         except Exception:
             pass
-
-
-#: Trailing marker appended to a snippet when the text was truncated (Req 6.4).
-TRUNCATION_MARKER = "..."
-
-
-def snippet(text: str | None, limit: int = 160) -> str:
-    """Return a single-line, log-safe snippet of already-masked ``text``,
-    truncated to ``limit`` with a trailing marker when cut (Req 6.1, 6.4).
-
-    Callers pass text that PII masking has already redacted; this helper only
-    makes it log-safe. It collapses all whitespace runs (including newlines and
-    tabs) into single spaces so a record can never span multiple log lines,
-    then cuts the result to ``limit`` characters. The truncation marker is
-    appended only when the collapsed text was actually longer than ``limit``.
-
-    ``None`` input yields an empty string so callers need no guard of their own.
-    """
-    if text is None:
-        return ""
-
-    # Collapse every run of whitespace (newlines, tabs, repeated spaces) into a
-    # single space and trim the ends, guaranteeing a single-line snippet.
-    collapsed = " ".join(str(text).split())
-
-    if len(collapsed) <= limit:
-        return collapsed
-
-    return collapsed[:limit] + TRUNCATION_MARKER

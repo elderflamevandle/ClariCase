@@ -15,6 +15,7 @@ from issue_api.catalog import Catalog
 from issue_api.classifier import BusyError, Classifier, InvalidDecision, PROMPT_VERSION
 from issue_api.config import Settings
 from issue_api.contracts import ClassifyRequest, ComplaintRequest, IssueResult, ProductIssueResponse
+from src.safety.integration import enforce_safety
 
 log = structlog.get_logger()
 OUTCOMES = Counter("issue_classifications_total", "Issue decisions and failures", ["outcome"])
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None, *, transport=None) -> FastAPI:
     async def classify(body: ClassifyRequest, request: Request) -> IssueResult:
         rid = body.request_id or str(uuid.uuid4())
         bind_request_id(rid)
+        enforce_safety(body.text)
         body = body.model_copy(update={"request_id": rid})
         try:
             result = await request.app.state.classifier.classify(body)
@@ -85,11 +87,12 @@ def create_app(settings: Settings | None = None, *, transport=None) -> FastAPI:
 
     @app.post("/predict", response_model=ProductIssueResponse)
     async def predict(body: ComplaintRequest, request: Request):
+        rid = body.request_id or str(uuid.uuid4())
+        bind_request_id(rid)
+        enforce_safety(body.text)
         cfg = request.app.state.settings
         if not cfg.product_url:
             raise HTTPException(503, "product_service_not_configured")
-        rid = body.request_id or str(uuid.uuid4())
-        bind_request_id(rid)
         try:
             upstream = await asyncio.wait_for(request.app.state.client.post(
                 cfg.product_url.rstrip("/") + "/predict",

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <meta name="description" content="Browse existing ClariCase complaint records.">
+    <title>ClariCase | History</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./config.js"></script>
+    <script defer src="./site.js"></script>
+    <script defer src="./admin-pages.js"></script>
+  </head>
+  <body data-page="history" data-admin-page="history">
+    <div class="page-shell">
+      <div id="site-header"></div>
+      <main class="content-page">
+        <section class="page-heading" aria-labelledby="page-title">
+          <p class="eyebrow"><span class="eyebrow-line"></span> Admin workspace</p>
+          <h1 id="page-title">Complaint history</h1>
+          <p>Search existing Supabase records. Predictions from the HTML preview are not stored in this history.</p>
+        </section>
+
+        <section id="admin-login" class="content-card admin-login-card">
+          <p class="card-kicker">Protected access</p>
+          <h2>Admin sign-in</h2>
+          <p class="card-description">Your password is sent only to the configured API. It is not saved in this browser.</p>
+          <form id="admin-login-form" class="admin-login-form">
+            <label for="admin-password">Admin password</label>
+            <input id="admin-password" class="text-input" type="password" autocomplete="current-password" required>
+            <button class="button button-primary" type="submit">Sign in</button>
+          </form>
+          <p id="admin-message" class="admin-message" role="status" aria-live="polite"></p>
+        </section>
+
+        <section id="admin-content" hidden>
+          <div class="admin-toolbar">
+            <div>
+              <p class="card-kicker">Read-only data</p>
+              <h2>Stored complaints</h2>
+            </div>
+            <button id="admin-signout" class="button button-secondary" type="button">Sign out</button>
+          </div>
+          <form id="history-filters" class="filter-form">
+            <div>
+              <label for="history-status">Status</label>
+              <select id="history-status" class="select-input">
+                <option value="">All statuses</option>
+                <option value="Routed">Routed</option>
+                <option value="Under review">Under review</option>
+                <option value="Assigned">Assigned</option>
+                <option value="Received">Received</option>
+              </select>
+            </div>
+            <div>
+              <label for="history-id">Tracking ID</label>
+              <input id="history-id" class="text-input" type="search" placeholder="CC-ABC234" maxlength="16">
+            </div>
+            <button class="button button-primary" type="submit">Apply filters</button>
+          </form>
+          <div id="admin-stats" class="stats-grid" aria-live="polite"></div>
+          <div id="admin-record-list" class="record-list" aria-live="polite"></div>
+          <div class="pagination">
+            <button id="history-previous" class="button button-secondary" type="button">Previous</button>
+            <span id="history-page-label">Page 1</span>
+            <button id="history-next" class="button button-secondary" type="button">Next</button>
+          </div>
+          <p id="admin-content-message" class="page-message" role="status" aria-live="polite"></p>
+        </section>
+      </main>
+      <div id="site-footer"></div>
+    </div>
+  </body>
+</html>

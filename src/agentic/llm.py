@@ -117,7 +117,7 @@ def _log_llm_call(model: str, *, cached: bool | None, duration_ms: int,
             _log.info("llm_call complete", extra={"step": "llm_call", **fields})
         else:
             fields["exc_type"] = type(exc).__name__
-            _log.error("llm_call failed", exc_info=True,
+            _log.error("llm_call failed",
                        extra={"step": "llm_call", **fields})
     except Exception:
         pass

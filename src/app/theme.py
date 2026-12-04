@@ -101,7 +101,7 @@ def css(band_px: int = 300) -> str:
   .st-key-cc_nav .cc-navlink:hover {{ color: #fff; }}
   .cc-navlink {{ color: {ACCENT}; font-weight: 600; text-decoration: none; }}
   .stTabs {{ position: relative; }}
-  .stTabs [role="tablist"] {{ position: absolute; top: -50px; right: 0;
+  .stTabs [role="tablist"] {{ position: absolute; top: -50px; right: 116px;
                               gap: 4px; z-index: 5; border: 0 !important;
                               box-shadow: none !important; }}
   .stTabs .react-aria-SelectionIndicator {{ display: none; }}

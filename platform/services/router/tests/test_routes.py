@@ -79,6 +79,21 @@ def test_predict_preserves_client_request_id(client):
 
 
 @respx.mock
+def test_predict_blocks_unsafe_complaint_before_forwarding(client):
+    upstream = respx.post("http://svm-api.test/predict").mock(
+        return_value=httpx.Response(200, json=PRIMARY_RESPONSE)
+    )
+    resp = client.post(
+        "/predict",
+        json={"text": "I am furious about this fucking credit card fee and need help"},
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["error_code"] == "safety_gate_blocked"
+    assert not upstream.called
+
+
+@respx.mock
 def test_primary_5xx_maps_to_503(client):
     respx.post("http://svm-api.test/predict").mock(
         return_value=httpx.Response(500, text="boom")
@@ -109,6 +124,24 @@ def test_metrics_endpoint_present(client):
     resp = client.get("/metrics")
     assert resp.status_code == 200
     assert "# HELP" in resp.text
+
+
+def test_configured_cors_origin_can_call_prediction_preflight(monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "https://claricase.example")
+    app = create_app()
+    with TestClient(app) as c:
+        resp = c.options(
+            "/predict",
+            headers={
+                "Origin": "https://claricase.example",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.headers["access-control-allow-origin"] == \
+        "https://claricase.example"
 
 
 # ---------------------------------------------------------------- fallback

@@ -35,6 +35,7 @@ from claricase_platform_shared.contracts import (ExplainSectionsRequest,
                                                  PredictRequest,
                                                  PredictResponse)
 from claricase_platform_shared.logging import bind_request_id
+from src.safety.integration import enforce_safety
 
 from ensemble_api import agentic as A
 
@@ -300,6 +301,7 @@ def prior_reset(request: Request) -> dict:
 async def predict(body: PredictRequest, request: Request) -> JSONResponse:
     rid = body.request_id or str(uuid.uuid4())
     bind_request_id(rid)
+    enforce_safety(body.text)
     client: httpx.AsyncClient = request.app.state.http
     s = request.app.state.settings
     stack = request.app.state.stack

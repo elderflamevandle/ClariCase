@@ -1,5 +1,5 @@
 """router configuration (env-driven)."""
-from pydantic import Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,19 @@ class Settings(BaseSettings):
     ensemble_api_url: str = Field(
         default="http://ensemble-api:8000",
         alias="ENSEMBLE_API_URL",
+    )
+    # Comma-separated browser origins allowed to call the public router.
+    cors_origins: str = Field(default="", alias="CORS_ORIGINS")
+    supabase_url: str = Field(default="", alias="SUPABASE_URL")
+    supabase_key: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices(
+            "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"
+        ),
+        repr=False,
+    )
+    admin_password: SecretStr = Field(
+        default=SecretStr(""), alias="CLARICASE_ADMIN_PASSWORD", repr=False
     )
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 

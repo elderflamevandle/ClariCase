@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <meta name="description" content="Understand the factors behind a ClariCase routing recommendation.">
+    <title>ClariCase | Explanation</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./config.js"></script>
+    <script defer src="./site.js"></script>
+    <script defer src="./explanation.js"></script>
+  </head>
+  <body data-page="explanation">
+    <div class="page-shell">
+      <div id="site-header"></div>
+      <main class="content-page">
+        <section class="page-heading" aria-labelledby="page-title">
+          <p class="eyebrow"><span class="eyebrow-line"></span> Model transparency</p>
+          <h1 id="page-title">Why this team?</h1>
+          <p>A concise explanation of the routing recommendation, when the configured backend provides one.</p>
+        </section>
+        <section class="content-card" aria-live="polite">
+          <p id="explanation-state" class="page-message">Loading explanation…</p>
+          <div id="explanation-content" class="explanation-panel" hidden>
+            <div class="explanation-heading">
+              <div>
+                <p class="card-kicker">Decision explanation</p>
+                <h2 id="explanation-title">Routing summary</h2>
+              </div>
+              <span id="explanation-source" class="explanation-source"></span>
+            </div>
+            <p id="explanation-summary" class="explanation-message"></p>
+          </div>
+          <p id="explanation-reference" class="page-message"></p>
+        </section>
+      </main>
+      <div id="site-footer"></div>
+    </div>
+  </body>
+</html>

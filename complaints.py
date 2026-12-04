@@ -16,13 +16,14 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from src.app import bulk, theme
+from src.app import bulk, routes, theme
 from src.app.bulk import issue_name
 from src.app.highlight import highlight
 from src.app.pii import DATE_REDACTION, REDACTION, mask
 from src.app.storage import build_record, make_store, normalise_tracking_id
 from src.improved_model_1.predict import load_model, predict
 from src.obs import logsetup
+from src.safety import screen
 
 MIN_WORDS = bulk.MIN_WORDS
 
@@ -257,14 +258,25 @@ def process_complaint(text: str) -> dict:
     except Exception:
         pass
 
-    # Log intake with a masked snippet and the redaction count only; ``text`` is
-    # already masked upstream, and only a count (never the matched values or raw
-    # text) is recorded (Req 3.1, 3.2, 6.1, Property 2/3). Guarded (Req 9.1).
+    safety = screen(text)
+    if not safety.allowed:
+        log.warning(
+            "safety_gate_blocked",
+            extra={
+                "step": "safety_gate",
+                "decision": "block",
+                "categories": list(safety.categories),
+                "misinformation_checked": safety.misinformation_checked,
+            },
+        )
+        return {"kind": "blocked", "message": safety.message}
+
+    # Log intake metadata only. Names and other identifiers may remain after
+    # masking, so even a masked-text snippet is not safe for centralized logs.
     try:
         redactions = text.count(REDACTION) + text.count(DATE_REDACTION)
         log.info("intake received",
                  extra={"step": "intake",
-                        "snippet": logsetup.snippet(text),
                         "redactions": redactions})
     except Exception:
         pass
@@ -288,17 +300,14 @@ def process_complaint(text: str) -> dict:
     try:
         with logsetup.log_step(log, "store_save"):
             store.add(record)
-    except Exception:
-        # Log the store failure (step, correlation id, exception type/message
-        # via exc_info) and the store type before the existing error return
-        # (Req 3.5, 7.1, 7.2, 7.3). Existing error handling is unchanged: the
-        # pipeline still returns ``{"kind": "error"}``. Guarded so a logging
-        # fault cannot mask the original failure (Req 9.1).
+    except Exception as exc:
+        # Log only operation metadata and the exception class. Provider errors
+        # can include request or complaint data, so omit their message/trace.
         try:
             log.error("store save failed",
-                      exc_info=True,
                       extra={"step": "store_save",
-                             "store": type(store).__name__})
+                             "store": type(store).__name__,
+                             "exc_type": type(exc).__name__})
         except Exception:
             pass
         placeholder.empty()
@@ -385,17 +394,19 @@ def _explain(record: dict, prediction: dict) -> dict:
                 # from the masked text with the model's own vectorizer; without
                 # it a cruder fallback rejects valid drivers.
                 vectorizers={"improved_model_1": bundle["vectorizer"]})
-    except Exception:
-        log.exception("explanation failed")
+    except Exception as exc:
+        log.error("explanation failed",
+                  extra={"step": "explain",
+                         "exc_type": type(exc).__name__})
         return {"explanation": None, "record": None, "audit": []}
     if result.error or result.narration is None:
-        log.warning("explanation unavailable: %s", result.error)
+        log.warning("explanation unavailable")
         # Record that no explanation was produced and why (Req 3.6). Guarded so
         # a logging fault can never alter the return value (Req 9.1).
         try:
             log.info("explanation not produced",
                      extra={"step": "explain", "produced": False,
-                            "reason": result.error or "no narration"})
+                            "reason": "error" if result.error else "no_narration"})
         except Exception:
             pass
         return {"explanation": None, "record": result.record, "audit": []}
@@ -448,8 +459,10 @@ def render_why_panel(record: dict, prediction: dict) -> None:
                         "explanation": entry["explanation"].model_dump(mode="json"),
                         "explanation_audit": [a.model_dump(mode="json")
                                               for a in entry["audit"]]})
-                except Exception:
-                    log.exception("could not store explanation")
+                except Exception as exc:
+                    log.error("could not store explanation",
+                              extra={"step": "store_explanation",
+                                     "exc_type": type(exc).__name__})
                     entry["not_saved"] = True
             st.rerun()
 
@@ -569,6 +582,9 @@ def render_single_tab() -> None:
             with st.container(key="card_short"):
                 st.warning(f"Please describe the complaint in at least "
                            f"{MIN_WORDS} words so it can be routed correctly.")
+        elif result["kind"] == "blocked":
+            with st.container(key="card_blocked"):
+                st.warning(result["message"])
         elif result["kind"] == "error":
             with st.container(key="card_error"):
                 st.error("We couldn't save this complaint. Please try again "
@@ -611,8 +627,11 @@ def run_bulk(df: pd.DataFrame, text_col: str, ref_col: str | None) -> dict:
         chunk = records[i:i + SAVE_CHUNK]
         try:
             store.add_many(chunk)
-        except Exception:
-            log.exception("bulk save failed")
+        except Exception as exc:
+            log.error("bulk save failed",
+                      extra={"step": "bulk_save",
+                             "rows": len(chunk),
+                             "exc_type": type(exc).__name__})
             not_saved.update(r["tracking_id"] for r in chunk)
     for r in results:
         if r["tracking_id"] in not_saved:
@@ -774,10 +793,23 @@ def render_bulk_tab() -> None:
                     st.session_state["bulk_run"] = out
                     st.rerun()
                 if run is not None:
-                    if run["skipped"]:
-                        n = len(run["skipped"])
+                    too_short = [row for row in run["skipped"]
+                                 if row.get("reason") != "safety_gate"]
+                    blocked = [row for row in run["skipped"]
+                               if row.get("reason") == "safety_gate"]
+                    if too_short:
+                        n = len(too_short)
                         st.warning(f"{n:,} row{'s' if n != 1 else ''} skipped: "
                                    f"fewer than {MIN_WORDS} words.")
+                    if blocked:
+                        st.warning(
+                            f"{len(blocked):,} complaint"
+                            f"{'s' if len(blocked) != 1 else ''} blocked by "
+                            "the safety gate; those rows were not predicted "
+                            "or saved.")
+                        for message in dict.fromkeys(
+                                row["message"] for row in blocked):
+                            st.caption(message)
                     if run["not_saved"]:
                         st.error(f"{run['not_saved']:,} complaints couldn't be "
                                  f"saved and have no tracking ID. Route the "
@@ -919,6 +951,11 @@ def reset_on_tab_change() -> None:
 
 
 html_block(theme.top_bar())
+
+with st.container(key="cc_nav", horizontal=True, gap="small",
+                  horizontal_alignment="right"):
+    st.page_link(routes.admin(), label="Analytics",
+                 icon=":material/insights:")
 
 single_tab, bulk_tab, track_tab = st.tabs(
     ["Single complaint", "Bulk upload", "Track"],
