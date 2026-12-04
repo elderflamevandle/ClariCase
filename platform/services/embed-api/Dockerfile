@@ -41,6 +41,10 @@ RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTr
 COPY docs/metrics/improved_model_2/model.joblib \
      /app/docs/metrics/improved_model_2/model.joblib
 
+# Label tables are loaded when the model modules are imported.
+COPY data/processed/team_mapping.csv  /app/data/processed/team_mapping.csv
+COPY data/processed/issue_mapping.csv /app/data/processed/issue_mapping.csv
+
 # 5. Tests, for in-container pytest.
 COPY platform/services/embed-api/tests /app/platform/services/embed-api/tests
 
