@@ -18,6 +18,7 @@ from claricase_platform_shared.contracts import (
     PredictResponse,
 )
 from claricase_platform_shared.logging import bind_request_id
+from src.safety.integration import enforce_safety
 from src.ensemble.probs import TEAMS, reorder
 from src.explain.explainers import error_section, run_explainer
 from src.explain.explainers.im2 import NAME as IM2_NAME, explain_im2
@@ -58,6 +59,7 @@ def healthz(request: Request) -> dict:
 def predict(body: PredictRequest, request: Request) -> PredictResponse:
     rid = body.request_id or str(uuid.uuid4())
     bind_request_id(rid)
+    enforce_safety(body.text)
 
     bundle = request.app.state.bundle
     t0 = time.perf_counter()
@@ -98,6 +100,7 @@ def explain(body: ExplainSectionsRequest, request: Request) -> ExplainSectionsRe
     ensemble-api has already routed. Never changes a prediction; any
     explainer failure becomes an ``error`` section, not an HTTP error."""
     bind_request_id(body.request_id)
+    enforce_safety(body.text)
     bundle = request.app.state.bundle
     occlusion = getattr(request.app.state, "occlusion", None) \
         or get_occlusion_settings()

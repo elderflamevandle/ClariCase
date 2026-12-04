@@ -114,17 +114,15 @@ class SupabaseStore:
 
     def add(self, record: dict) -> None:
         # Log the operation and outcome without logging the record contents or
-        # any secret (Req 3.5, 7.2, 7.3, Property 3). On failure the store type
-        # and the returned error message are logged (this captures the Supabase
-        # permission-denied message) before re-raising the original exception.
+        # any secret (Req 3.5, 7.2, 7.3, Property 3). On failure, log only the
+        # operation and exception class: provider errors can echo request data.
         try:
             self.client.table(TABLE).insert(record).execute()
         except Exception as exc:
             _log.error(
                 "SupabaseStore.add failed",
-                exc_info=True,
                 extra={"step": "store_add", "store": "SupabaseStore",
-                       "rows": 1, "error": str(exc)},
+                       "rows": 1, "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -141,9 +139,8 @@ class SupabaseStore:
         except Exception as exc:
             _log.error(
                 "SupabaseStore.add_many failed",
-                exc_info=True,
                 extra={"step": "store_add_many", "store": "SupabaseStore",
-                       "rows": count, "error": str(exc)},
+                       "rows": count, "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -159,9 +156,8 @@ class SupabaseStore:
         except Exception as exc:
             _log.error(
                 "SupabaseStore.get failed",
-                exc_info=True,
                 extra={"step": "store_get", "store": "SupabaseStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -179,9 +175,8 @@ class SupabaseStore:
         except Exception as exc:
             _log.error(
                 "SupabaseStore.update failed",
-                exc_info=True,
                 extra={"step": "store_update", "store": "SupabaseStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -201,9 +196,8 @@ class SupabaseStore:
         except Exception as exc:
             _log.error(
                 "SupabaseStore.assign failed",
-                exc_info=True,
                 extra={"step": "store_assign", "store": "SupabaseStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -236,9 +230,8 @@ class SupabaseStore:
         except Exception as exc:
             _log.error(
                 "SupabaseStore._fetch failed",
-                exc_info=True,
                 extra={"step": "store_fetch", "store": "SupabaseStore",
-                       "rows": len(rows), "error": str(exc)},
+                       "rows": len(rows), "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -285,8 +278,8 @@ class LocalStore:
     def add(self, record: dict) -> None:
         # Mirror the SupabaseStore operation logging so local mode is traceable
         # too (Req 3.5, 7.2). Log the operation and outcome without logging the
-        # record contents; on failure the store type and error message are
-        # logged before re-raising the original exception.
+        # record contents; on failure only the operation and exception class
+        # are logged before re-raising the original exception.
         try:
             with self._connect() as con:
                 con.execute(f"INSERT INTO {TABLE} ({', '.join(COLUMNS)}) "
@@ -295,9 +288,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.add failed",
-                exc_info=True,
                 extra={"step": "store_add", "store": "LocalStore",
-                       "rows": 1, "error": str(exc)},
+                       "rows": 1, "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -316,9 +308,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.add_many failed",
-                exc_info=True,
                 extra={"step": "store_add_many", "store": "LocalStore",
-                       "rows": count, "error": str(exc)},
+                       "rows": count, "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -335,9 +326,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.get failed",
-                exc_info=True,
                 extra={"step": "store_get", "store": "LocalStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -370,9 +360,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.update failed",
-                exc_info=True,
                 extra={"step": "store_update", "store": "LocalStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -395,9 +384,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.assign failed",
-                exc_info=True,
                 extra={"step": "store_assign", "store": "LocalStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         _log.info(
@@ -417,9 +405,8 @@ class LocalStore:
         except Exception as exc:
             _log.error(
                 "LocalStore.fetch_recent failed",
-                exc_info=True,
                 extra={"step": "store_fetch", "store": "LocalStore",
-                       "error": str(exc)},
+                       "exc_type": type(exc).__name__},
             )
             raise
         out = []

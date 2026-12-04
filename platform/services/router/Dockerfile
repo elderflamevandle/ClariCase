@@ -12,6 +12,8 @@ WORKDIR /app
 
 # Build context is the repo root (see docker-compose.yml).
 COPY platform/shared /app/platform/shared
+COPY src/__init__.py /app/src/__init__.py
+COPY src/safety /app/src/safety
 COPY platform/services/router/pyproject.toml /app/platform/services/router/pyproject.toml
 COPY platform/services/router/src /app/platform/services/router/src
 

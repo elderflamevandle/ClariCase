@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <meta
+      name="description"
+      content="Preview how ClariCase routes a consumer complaint to a support team."
+    >
+    <title>ClariCase | Complaint routing preview</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./config.js"></script>
+    <script defer src="./site.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#complaint">Skip to complaint form</a>
+
+    <div class="page-shell">
+      <div id="site-header"></div>
+
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> A clearer next step</p>
+            <h1 id="page-title">Your complaint,<br><span>better understood.</span></h1>
+            <p class="lede">
+              Describe what happened. ClariCase suggests the support team and
+              issues most likely to help move it forward.
+            </p>
+            <ul class="benefit-list" aria-label="What this preview does">
+              <li>
+                <span class="benefit-mark" aria-hidden="true">01</span>
+                <span>Routes to one of 11 specialist teams</span>
+              </li>
+              <li>
+                <span class="benefit-mark" aria-hidden="true">02</span>
+                <span>Shows likely issues and routing confidence</span>
+              </li>
+            </ul>
+          </div>
+
+          <aside class="hero-note" aria-label="About this preview">
+            <div class="note-orbit" aria-hidden="true">
+              <span class="orbit-ring"></span>
+              <span class="orbit-core">C</span>
+              <span class="orbit-dot orbit-dot-one"></span>
+              <span class="orbit-dot orbit-dot-two"></span>
+            </div>
+            <p class="note-label">A thoughtful first pass</p>
+            <p class="note-copy">
+              A safety screen checks each submission before the prediction
+              pipeline runs.
+            </p>
+            <div class="note-divider"></div>
+            <p class="note-foot">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 2.5 16 5v4.7c0 3.5-2.5 6.4-6 7.8-3.5-1.4-6-4.3-6-7.8V5l6-2.5Z"></path>
+                <path d="m7.3 9.9 1.8 1.8 3.7-4"></path>
+              </svg>
+              Prediction only · no case tracking
+            </p>
+          </aside>
+        </section>
+
+        <section class="workspace" aria-label="Complaint routing">
+          <form id="complaint-form" class="form-card" novalidate>
+            <div class="card-heading">
+              <span class="step-number" aria-hidden="true">01</span>
+              <div>
+                <p class="card-kicker">Start with the details</p>
+                <h2>Tell us what happened</h2>
+                <p class="card-description">
+                  A few sentences are usually enough to find a useful direction.
+                </p>
+              </div>
+              <span id="api-status" class="api-status" aria-live="polite">
+                API URL not set
+              </span>
+            </div>
+
+            <label for="complaint">Your complaint</label>
+            <div class="textarea-wrap">
+              <textarea
+                id="complaint"
+                name="complaint"
+                minlength="10"
+                maxlength="20000"
+                placeholder="For example: I was charged a late fee even though my payment was submitted on time..."
+                aria-describedby="field-guidance character-count"
+                required
+              ></textarea>
+            </div>
+            <div class="field-meta">
+              <p id="field-guidance">
+                Leave out account numbers, passwords, and other sensitive details.
+              </p>
+              <p id="character-count" aria-live="off">0 / 20,000</p>
+            </div>
+
+            <div class="privacy-callout">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 2.5 16 5v4.7c0 3.5-2.5 6.4-6 7.8-3.5-1.4-6-4.3-6-7.8V5l6-2.5Z"></path>
+                <path d="m7.3 9.9 1.8 1.8 3.7-4"></path>
+              </svg>
+              <p>
+                This preview sends your text to the configured API for
+                prediction. It does not save submissions or create a tracking ID.
+              </p>
+            </div>
+
+            <div id="error-panel" class="error-panel" role="alert" hidden>
+              <p id="error-message"></p>
+              <ul id="error-categories" class="category-list" hidden></ul>
+            </div>
+
+            <div class="form-actions">
+              <button id="clear-button" class="button button-secondary" type="button" disabled>
+                Clear
+              </button>
+              <button id="submit-button" class="button button-primary" type="submit">
+                <span id="submit-label">Find a team</span>
+                <svg class="button-arrow" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M3.5 10h12m-5-5 5 5-5 5"></path>
+                </svg>
+              </button>
+            </div>
+            <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
+          </form>
+
+          <section
+            id="result"
+            class="result-card"
+            aria-labelledby="result-title"
+            aria-live="polite"
+            hidden
+          >
+            <div class="result-topline">
+              <p class="card-kicker">Your routing snapshot</p>
+              <span id="route-status" class="route-pill"></span>
+            </div>
+            <div class="result-team">
+              <span class="team-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 20V8l8-4 8 4v12M8 20v-6h8v6M8 9h.01M12 9h.01M16 9h.01"></path>
+                </svg>
+              </span>
+              <div>
+                <p class="team-label">Recommended team</p>
+                <h2 id="result-title"><span id="team-name"></span></h2>
+                <p id="team-code" class="team-code"></p>
+              </div>
+            </div>
+
+            <div class="confidence-card">
+              <div class="confidence-heading">
+                <span>Model confidence</span>
+                <strong id="confidence-value"></strong>
+              </div>
+              <div
+                id="confidence-meter"
+                class="confidence-track"
+                role="meter"
+                aria-label="Model confidence"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="confidence-fill" class="confidence-fill"></span>
+              </div>
+              <p id="confidence-note" class="confidence-note"></p>
+            </div>
+
+            <div class="issues-heading">
+              <div>
+                <p class="card-kicker">Next level of detail</p>
+                <h3>Likely issues</h3>
+              </div>
+              <span id="issue-count" class="issue-count"></span>
+            </div>
+            <ol id="issues" class="issue-list"></ol>
+            <p id="empty-issues" class="empty-issues" hidden>
+              No issue suggestions were returned for this prediction.
+            </p>
+
+            <section id="explanation-panel" class="explanation-panel" aria-live="polite">
+              <div class="explanation-heading">
+                <div>
+                  <p class="card-kicker">Decision explanation</p>
+                  <h3>Why this team?</h3>
+                </div>
+                <span id="explanation-source" class="explanation-source"></span>
+              </div>
+              <p id="explanation-message" class="explanation-message">
+                Explanation status will appear here when the configured API supports it.
+              </p>
+              <a id="explanation-link" class="text-link" href="./explanation.html" hidden>
+                Open explanation details
+              </a>
+            </section>
+
+            <div id="scenario-row" class="result-meta" hidden>
+              <span>Routing scenario</span>
+              <strong id="scenario"></strong>
+            </div>
+            <div id="request-row" class="result-meta request-meta" hidden>
+              <span>Request reference</span>
+              <code id="request-id"></code>
+            </div>
+
+            <button id="new-complaint-button" class="new-complaint-button" type="button">
+              Start another complaint
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M4 10h12m-5-5 5 5-5 5"></path>
+              </svg>
+            </button>
+          </section>
+        </section>
+      </main>
+
+      <div id="site-footer"></div>
+    </div>
+  </body>
+</html>

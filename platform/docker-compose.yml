@@ -73,6 +73,10 @@ services:
       PRIMARY_URL: ${PRIMARY_URL}
       # Optional: tried once when PRIMARY_URL is down. Empty disables it.
       FALLBACK_URL: ${FALLBACK_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-${SUPABASE_SERVICE_ROLE_KEY:-}}
+      CLARICASE_ADMIN_PASSWORD: ${CLARICASE_ADMIN_PASSWORD:-}
       LOG_LEVEL: ${LOG_LEVEL}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
       # GET /explain/{request_id} is proxied here.

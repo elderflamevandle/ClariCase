@@ -1,9 +1,9 @@
 """Bulk complaint routing for the intake app.
 
 Reads an uploaded CSV (or Excel, when openpyxl is installed), routes every
-row the same way a single complaint is routed (mask, predict, build the
-stored record), and summarises and exports the results. Streamlit-free so
-it can be tested directly.
+row the same way a single complaint is routed (mask, safety screen, predict,
+build the stored record), and summarises and exports the results. Streamlit-free
+so it can be tested directly.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import pandas as pd
 from src.app.pii import mask
 from src.app.storage import build_record
 from src.obs import logsetup
+from src.safety import screen
 
 # Child of the shared ``claricase`` logger (Req 1.4). Obtained at import without
 # side effects: ``get_logger`` only names a logger, it never configures handlers.
@@ -55,9 +56,8 @@ def excel_supported() -> bool:
 
 def read_upload(name: str, data: bytes) -> pd.DataFrame:
     """Parse an uploaded file into a DataFrame of strings."""
-    # Log the upload by file name only; the bytes (which hold complaint text)
-    # are never logged so raw content can never leak (Req 6.1, 6.2, 8.1).
-    _log.info("bulk upload received", extra={"file_name": name})
+    # Filenames may contain personal information too, so log metadata only.
+    _log.info("bulk upload received")
     lower = name.lower()
     try:
         if lower.endswith((".xlsx", ".xls")):
@@ -69,35 +69,31 @@ def read_upload(name: str, data: bytes) -> pd.DataFrame:
             df = pd.read_csv(io.BytesIO(data), dtype=str,
                              keep_default_na=False, encoding_errors="replace")
     except BulkError as exc:
-        # Log the user-facing reason (count/format only, never file content).
         _log.warning("bulk upload rejected",
-                     extra={"file_name": name, "reason": str(exc)})
+                     extra={"exc_type": type(exc).__name__})
         raise
     except Exception as exc:
         err = BulkError("We couldn't read this file. Please upload a CSV "
                         "with one complaint per row.")
         _log.warning("bulk upload rejected",
-                     extra={"file_name": name, "reason": str(err),
-                            "exc_type": type(exc).__name__})
+                     extra={"exc_type": type(exc).__name__})
         raise err from exc
     df = df.fillna("")
     df.columns = [str(c).strip() for c in df.columns]
     if df.empty or not len(df.columns):
         err = BulkError("This file has no rows.")
         _log.warning("bulk upload rejected",
-                     extra={"file_name": name, "reason": str(err)})
+                     extra={"reason": "empty_file"})
         raise err
     if len(df) > MAX_ROWS:
         err = BulkError(f"This file has {len(df):,} rows. Please upload at "
                         f"most {MAX_ROWS:,} at a time.")
         _log.warning("bulk upload rejected",
-                     extra={"file_name": name, "reason": str(err),
-                            "rows": len(df)})
+                     extra={"reason": "too_many_rows", "rows": len(df)})
         raise err
     # Parsed shape only: row and column counts, never any cell value (Req 8.1).
     _log.info("bulk upload parsed",
-              extra={"file_name": name, "rows": len(df),
-                     "columns": len(df.columns)})
+              extra={"rows": len(df), "columns": len(df.columns)})
     return df
 
 
@@ -141,14 +137,16 @@ def route_rows(texts: list[str], refs: list[str] | None,
                ) -> tuple[list[dict], list[dict], list[dict]]:
     """Route each text. Returns (records to store, result rows, skipped rows).
 
-    Texts shorter than MIN_WORDS are skipped, as in the single form. Text is
-    masked before prediction, so nothing downstream sees raw personal details.
+    Texts shorter than MIN_WORDS or blocked by the safety gate are skipped.
+    Text is masked before screening and prediction, so nothing downstream sees
+    raw personal details.
     """
     records, results, skipped = [], [], []
     total = len(texts)
     # Batch start: the row count only, never any row content (Req 8.1, 8.4).
     _log.info("bulk routing started", extra={"total": total})
     errors = 0
+    safety_categories: Counter[str] = Counter()
     for i, raw in enumerate(texts):
         ref = (refs[i] if refs else "") or ""
         text = str(raw).strip()
@@ -156,44 +154,54 @@ def route_rows(texts: list[str], refs: list[str] | None,
             skipped.append({"row": i + 1, "reference": ref})
         else:
             masked = mask(text)
-            try:
-                prediction = predict_fn(masked)
-            except Exception as exc:
-                # Per-row detail is limited to errors so a large batch is never
-                # flooded with one line per row (Req 8.4). The row number locates
-                # the failure; exc_info gives the human log a traceback and the
-                # JSON log an exc_type/exc_message (Req 7.1, 7.4). The batch keeps
-                # going so one bad row cannot abort the rest (Req 8.4).
-                errors += 1
-                _log.error("bulk row prediction failed", exc_info=True,
-                           extra={"row": i + 1,
-                                  "exc_type": type(exc).__name__,
-                                  "exc_message": str(exc)})
-                if on_progress is not None:
-                    on_progress(i + 1, total)
-                continue
-            record = build_record(masked, prediction)
-            records.append(record)
-            results.append({
-                "row": i + 1,
-                "reference": ref,
-                "tracking_id": record["tracking_id"],
-                "team": record["team_name"],
-                "issue": issue_name(record["issue_label"] or ""),
-                "confidence": record["confidence"],
-                "status": record["status"],
-                "complaint": _excerpt(masked),
-            })
+            safety = screen(masked)
+            if not safety.allowed:
+                safety_categories.update(safety.categories)
+                skipped.append({
+                    "row": i + 1,
+                    "reference": ref,
+                    "reason": "safety_gate",
+                    "message": safety.message,
+                })
+            else:
+                try:
+                    prediction = predict_fn(masked)
+                except Exception as exc:
+                    # Per-row detail is limited to errors so a large batch is
+                    # never flooded with one line per row (Req 8.4). Omit
+                    # exception messages because they can contain complaint data.
+                    errors += 1
+                    _log.error("bulk row prediction failed",
+                               extra={"row": i + 1,
+                                      "exc_type": type(exc).__name__})
+                    if on_progress is not None:
+                        on_progress(i + 1, total)
+                    continue
+                record = build_record(masked, prediction)
+                records.append(record)
+                results.append({
+                    "row": i + 1,
+                    "reference": ref,
+                    "tracking_id": record["tracking_id"],
+                    "team": record["team_name"],
+                    "issue": issue_name(record["issue_label"] or ""),
+                    "confidence": record["confidence"],
+                    "status": record["status"],
+                    "complaint": _excerpt(masked),
+                })
         if on_progress is not None:
             on_progress(i + 1, total)
     # End summary: totals only, so the batch is traceable without per-row lines
     # (Req 8.3, 8.4). ``auto`` counts rows routed automatically; ``review`` the
-    # rest that were routed; ``skipped`` the too-short rows; ``errors`` the rows
-    # whose prediction raised.
+    # rest that were routed; ``skipped`` includes too-short and safety-blocked
+    # rows; ``errors`` the rows whose prediction raised.
     auto = sum(r["status"] == "Routed" for r in results)
+    safety_blocked = sum(r.get("reason") == "safety_gate" for r in skipped)
     _log.info("bulk routing complete",
               extra={"total": total, "routed": len(results), "auto": auto,
                      "review": len(results) - auto, "skipped": len(skipped),
+                     "safety_blocked": safety_blocked,
+                     "safety_categories": dict(safety_categories),
                      "errors": errors})
     return records, results, skipped
 

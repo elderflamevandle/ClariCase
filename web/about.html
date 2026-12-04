@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <meta name="description" content="Learn about the ClariCase prediction preview.">
+    <title>ClariCase | About</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./config.js"></script>
+    <script defer src="./site.js"></script>
+  </head>
+  <body data-page="about">
+    <div class="page-shell">
+      <div id="site-header"></div>
+      <main class="content-page">
+        <section class="page-heading" aria-labelledby="page-title">
+          <p class="eyebrow"><span class="eyebrow-line"></span> About ClariCase</p>
+          <h1 id="page-title">A clearer next step</h1>
+          <p>ClariCase previews how a complaint may be routed to a specialist support team.</p>
+        </section>
+        <section class="about-grid">
+          <article class="content-card">
+            <h2>Prediction preview</h2>
+            <p>Submissions go to the configured prediction API and are screened before inference. The HTML preview does not store a complaint or create a case tracking ID.</p>
+          </article>
+          <article class="content-card">
+            <h2>Admin data</h2>
+            <p>Admin, review, and history pages read existing Supabase records through the protected API. New preview submissions are not added to that database.</p>
+          </article>
+          <article class="content-card">
+            <h2>Explanations</h2>
+            <p>Explanations are generated asynchronously by the explanation-enabled platform. A standard template is used if AI narration is unavailable.</p>
+          </article>
+          <article class="content-card">
+            <h2>Privacy reminder</h2>
+            <p>Do not enter passwords, account numbers, or other sensitive details. The live service should use HTTPS and appropriate rate limiting before public use.</p>
+          </article>
+        </section>
+      </main>
+      <div id="site-footer"></div>
+    </div>
+  </body>
+</html>
