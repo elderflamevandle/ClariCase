@@ -207,8 +207,8 @@ def build_prompt(record: DecisionRecord | dict, cfg: NarratorConfig,
         "woven naturally into your sentences (do not print the field names "
         "\"team name\" or \"issue label\"; use only the values themselves, which "
         "are allowed even if they contain otherwise-banned words):\n"
-        f"- the team name, exactly: {req["team_name"]}\n"
-        f"- the issue label, exactly: {req["issue_label"]}")
+        f"- the team name, exactly: {req['team_name']}\n"
+        f"- the issue label, exactly: {req['issue_label']}")
     parts = [
         _RULES,
         "Narration JSON schema:\n"

@@ -28,6 +28,10 @@ RUN uv pip install --system --no-cache -e "/app/platform/services/ensemble-api[t
 COPY docs/metrics/ensemble_stack/stack.joblib \
      /app/docs/metrics/ensemble_stack/stack.joblib
 
+# Routing label tables are read when the ensemble modules are imported.
+COPY data/processed/team_mapping.csv  /app/data/processed/team_mapping.csv
+COPY data/processed/issue_mapping.csv /app/data/processed/issue_mapping.csv
+
 COPY platform/services/ensemble-api/tests /app/platform/services/ensemble-api/tests
 
 ENV STACK_PATH=/app/docs/metrics/ensemble_stack/stack.joblib \
