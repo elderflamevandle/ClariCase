@@ -14,6 +14,7 @@ dependencies = [
     "scikit-learn==1.9.1",   # MUST match the version the model was saved with
     "joblib>=1.3,<2",
     "numpy>=1.26",
+    "pandas>=2.2,<3",
     "claricase-platform-shared",
     "claricase-models",
 ]
